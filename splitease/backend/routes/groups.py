@@ -84,11 +84,59 @@ def get_group(gid):
         ORDER BY s.settled_at DESC
     """, (gid,), fetchall=True)
 
+    # Detailed breakdown for current user
+    user_debts = query("""
+        SELECT e.title, es.share_amount AS amount, u.name AS to_name, e.created_at
+        FROM expense_splits es
+        JOIN expenses e ON es.expense_id = e.expense_id
+        JOIN users u ON e.paid_by = u.user_id
+        WHERE es.user_id = %s AND e.group_id = %s AND e.paid_by != %s
+        ORDER BY e.created_at DESC
+    """, (uid, gid, uid), fetchall=True)
+
+    user_credits = query("""
+        SELECT e.title, es.share_amount AS amount, u.name AS from_name, e.created_at
+        FROM expense_splits es
+        JOIN expenses e ON es.expense_id = e.expense_id
+        JOIN users u ON es.user_id = u.user_id
+        WHERE e.paid_by = %s AND e.group_id = %s AND es.user_id != %s
+        ORDER BY e.created_at DESC
+    """, (uid, gid, uid), fetchall=True)
+
+    user_settlements_sent = query("""
+        SELECT SUM(amount) AS total FROM settlements WHERE group_id = %s AND paid_by = %s
+    """, (gid, uid), fetchone=True)["total"] or 0
+
+    user_settlements_received = query("""
+        SELECT SUM(amount) AS total FROM settlements WHERE group_id = %s AND paid_to = %s
+    """, (gid, uid), fetchone=True)["total"] or 0
+
+    # Settlements broken down by person (to calculate net debt per person)
+    settlements_sent_by_person = query("""
+        SELECT paid_to AS user_id, SUM(amount) AS total 
+        FROM settlements 
+        WHERE group_id = %s AND paid_by = %s
+        GROUP BY paid_to
+    """, (gid, uid), fetchall=True)
+
+    settlements_received_by_person = query("""
+        SELECT paid_by AS user_id, SUM(amount) AS total 
+        FROM settlements 
+        WHERE group_id = %s AND paid_to = %s
+        GROUP BY paid_by
+    """, (gid, uid), fetchall=True)
+
     return jsonify({
         "group":       group,
         "members":     members,
         "expenses":    expenses,
-        "settlements": settlements
+        "settlements": settlements,
+        "user_debts":  user_debts,
+        "user_credits": user_credits,
+        "user_settlements_sent": user_settlements_sent,
+        "user_settlements_received": user_settlements_received,
+        "settlements_sent_by_person": settlements_sent_by_person,
+        "settlements_received_by_person": settlements_received_by_person
     })
 
 @groups_bp.route("/join", methods=["POST"])

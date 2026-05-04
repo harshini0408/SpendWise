@@ -33,11 +33,21 @@ def add_expense():
 
     computed_splits = []
     if split_type == "equal":
-        share = round(amount / len(member_ids), 2)
-        for mid in member_ids:
-            computed_splits.append((mid, share))
+        # Use the Stored Procedure for Equal Splits (Atomicity/Performance)
+        try:
+            conn = mysql.connector.connect(**DB_CONFIG)
+            cursor = conn.cursor()
+            cursor.callproc("AddExpenseEqual", (group_id, title, amount, category, paid_by))
+            conn.commit()
+            return jsonify({"message": "Expense added using stored procedure"}), 201
+        except Exception as e:
+            return jsonify({"error": str(e)}), 500
+        finally:
+            cursor.close()
+            conn.close()
 
-    elif split_type == "exact":
+    # For other split types, use manual transaction
+    if split_type == "exact":
         total = sum(s["value"] for s in splits)
         if round(total, 2) != round(amount, 2):
             return jsonify({"error": "Exact splits must sum to total amount"}), 400
@@ -121,10 +131,9 @@ def export_expenses(gid):
     if not uid:
         return jsonify({"error": "Unauthorized"}), 401
     rows = query("""
-        SELECT e.title, e.amount, e.category, e.split_type, e.created_at,
-               u.name AS paid_by
-        FROM expenses e JOIN users u ON u.user_id = e.paid_by
-        WHERE e.group_id=%s
-        ORDER BY e.created_at DESC
+        SELECT title, amount, category, created_at, paid_by_name AS paid_by
+        FROM detailed_expenses_view
+        WHERE group_id=%s
+        ORDER BY created_at DESC
     """, (gid,), fetchall=True)
     return jsonify(rows)

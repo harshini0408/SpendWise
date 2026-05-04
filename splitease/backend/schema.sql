@@ -2,6 +2,16 @@
 
 USE splitease_db;
 
+-- Drop in reverse order of dependencies
+DROP VIEW IF EXISTS detailed_expenses_view;
+DROP VIEW IF EXISTS group_user_balances;
+DROP TABLE IF EXISTS settlements;
+DROP TABLE IF EXISTS expense_splits;
+DROP TABLE IF EXISTS expenses;
+DROP TABLE IF EXISTS group_members;
+DROP TABLE IF EXISTS `groups`;
+DROP TABLE IF EXISTS users;
+
 CREATE TABLE users (
     user_id     INT AUTO_INCREMENT PRIMARY KEY,
     name        VARCHAR(100) NOT NULL,
@@ -85,10 +95,86 @@ FROM group_members gm
 LEFT JOIN expenses e ON e.group_id = gm.group_id AND e.paid_by = gm.user_id
 GROUP BY gm.group_id, gm.user_id;
 
--- Indexes for performance
-CREATE INDEX idx_expenses_group   ON expenses(group_id);
-CREATE INDEX idx_expenses_paid_by ON expenses(paid_by);
-CREATE INDEX idx_splits_expense   ON expense_splits(expense_id);
-CREATE INDEX idx_splits_user      ON expense_splits(user_id);
-CREATE INDEX idx_members_group    ON group_members(group_id);
-CREATE INDEX idx_members_user     ON group_members(user_id);
+-- Views for easier data access
+CREATE OR REPLACE VIEW detailed_expenses_view AS
+SELECT 
+    e.expense_id, e.group_id, g.group_name, e.title, e.amount, e.category, 
+    u.name AS paid_by_name, e.created_at
+FROM expenses e
+JOIN `groups` g ON e.group_id = g.group_id
+JOIN users u ON e.paid_by = u.user_id;
+
+-- Function: Calculate net balance of a user in a group
+DROP FUNCTION IF EXISTS GetUserBalanceInGroup;
+DELIMITER //
+CREATE FUNCTION GetUserBalanceInGroup(p_user_id INT, p_group_id INT) 
+RETURNS DECIMAL(10,2)
+DETERMINISTIC
+BEGIN
+    DECLARE v_balance DECIMAL(10,2);
+    SELECT net_balance INTO v_balance 
+    FROM group_user_balances 
+    WHERE user_id = p_user_id AND group_id = p_group_id;
+    RETURN COALESCE(v_balance, 0);
+END //
+DELIMITER ;
+
+-- Procedure: Add an expense and split it EQUALLY among all group members
+-- This ensures ATOMICITY: either the expense and all splits are added, or none are.
+DROP PROCEDURE IF EXISTS AddExpenseEqual;
+DELIMITER //
+CREATE PROCEDURE AddExpenseEqual(
+    IN p_group_id INT,
+    IN p_title VARCHAR(200),
+    IN p_amount DECIMAL(10,2),
+    IN p_category VARCHAR(50),
+    IN p_paid_by INT
+)
+BEGIN
+    DECLARE v_expense_id INT;
+    DECLARE v_member_count INT;
+    DECLARE v_share DECIMAL(10,2);
+
+    -- Start Transaction for ACID compliance
+    START TRANSACTION;
+
+    -- Get member count
+    SELECT COUNT(*) INTO v_member_count FROM group_members WHERE group_id = p_group_id;
+
+    IF v_member_count > 0 THEN
+        SET v_share = p_amount / v_member_count;
+
+        -- Insert Expense
+        INSERT INTO expenses (group_id, title, amount, category, paid_by, split_type)
+        VALUES (p_group_id, p_title, p_amount, p_category, p_paid_by, 'equal');
+        
+        SET v_expense_id = LAST_INSERT_ID();
+
+        -- Insert Splits for all members
+        INSERT INTO expense_splits (expense_id, user_id, share_amount)
+        SELECT v_expense_id, user_id, v_share
+        FROM group_members
+        WHERE group_id = p_group_id;
+
+        COMMIT;
+    ELSE
+        ROLLBACK;
+    END IF;
+END //
+DELIMITER ;
+
+-- Trigger: Data Integrity for Settlements
+-- Ensures consistency by preventing invalid business logic at the DB level
+DELIMITER //
+CREATE TRIGGER BeforeSettlementInsert
+BEFORE INSERT ON settlements
+FOR EACH ROW
+BEGIN
+    IF NEW.paid_by = NEW.paid_to THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'A user cannot settle with themselves.';
+    END IF;
+    IF NEW.amount <= 0 THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Settlement amount must be greater than zero.';
+    END IF;
+END //
+DELIMITER ;

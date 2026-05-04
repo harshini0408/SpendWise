@@ -86,17 +86,119 @@ export default function GroupDetail({ user }) {
 
       <div className="grid-2 mb-20">
         <div className="card">
-          <h3>Member Balances</h3>
-          <div style={{ marginTop: '12px' }}>
-            {data.members.map(m => (
-              <div key={m.user_id} className="flex" style={{ padding: '8px 0', borderBottom: '1px solid #f5f5f5' }}>
-                <span>{m.name} {m.user_id === user.user_id && <small>(You)</small>}</span>
-                <span style={{ fontWeight: 'bold', color: m.net_balance > 0 ? '#166534' : m.net_balance < 0 ? '#dc2626' : '#666' }}>
-                  {m.net_balance > 0 ? `+₹${m.net_balance}` : m.net_balance < 0 ? `-₹${Math.abs(m.net_balance)}` : 'Settled'}
-                </span>
-              </div>
-            ))}
+          <h3>Your Balance Breakdown</h3>
+          <div style={{ marginTop: '12px', maxHeight: '300px', overflowY: 'auto' }}>
+            {data.user_debts.length > 0 && (() => {
+              const debtGroups = data.user_debts.reduce((acc, d) => {
+                const member = data.members.find(m => m.name === d.to_name);
+                if (!acc[d.to_name]) {
+                  const settled = data.settlements_sent_by_person.find(s => s.user_id === member?.user_id)?.total || 0;
+                  acc[d.to_name] = { total_splits: 0, settled, items: [] };
+                }
+                acc[d.to_name].total_splits += parseFloat(d.amount);
+                acc[d.to_name].items.push(d);
+                return acc;
+              }, {});
+
+              const activeDebts = Object.entries(debtGroups).filter(([name, g]) => (g.total_splits - g.settled) > 0.01);
+
+              if (activeDebts.length === 0) return null;
+
+              return (
+                <div className="mb-20">
+                  <h4 style={{ color: '#dc2626', fontSize: '14px', marginBottom: '12px', borderBottom: '2px solid #fee2e2', paddingBottom: '4px' }}>Who You Owe</h4>
+                  {activeDebts.map(([name, group]) => {
+                    const remaining = group.total_splits - group.settled;
+                    return (
+                      <div key={name} style={{ marginBottom: '16px', padding: '10px', background: '#fffafb', borderRadius: '8px', border: '1px solid #fee2e2' }}>
+                        <div className="flex" style={{ fontWeight: 'bold', marginBottom: '8px' }}>
+                          <span>{name}</span>
+                          <span 
+                            style={{ color: '#dc2626', cursor: 'pointer', textDecoration: 'underline' }} 
+                            title="Click to settle remaining"
+                            onClick={() => {
+                              const member = data.members.find(m => m.name === name);
+                              if (member) setSettle({ paid_to: member.user_id, amount: remaining.toFixed(2) });
+                            }}
+                          >
+                            ₹{remaining.toFixed(2)}
+                          </span>
+                        </div>
+                        <div style={{ fontSize: '11px', color: '#999', marginBottom: '6px' }}>
+                          Original debt: ₹{group.total_splits.toFixed(2)} | Settled: ₹{group.settled.toFixed(2)}
+                        </div>
+                        {group.items.map((item, idx) => (
+                          <div key={idx} className="flex" style={{ fontSize: '12px', color: '#666', padding: '4px 0' }}>
+                            <span>• {item.title}</span>
+                            <span>₹{item.amount}</span>
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()}
+
+            {data.user_credits.length > 0 && (() => {
+              const creditGroups = data.user_credits.reduce((acc, c) => {
+                const member = data.members.find(m => m.name === c.from_name);
+                if (!acc[c.from_name]) {
+                  const settled = data.settlements_received_by_person.find(s => s.user_id === member?.user_id)?.total || 0;
+                  acc[c.from_name] = { total_splits: 0, settled, items: [] };
+                }
+                acc[c.from_name].total_splits += parseFloat(c.amount);
+                acc[c.from_name].items.push(c);
+                return acc;
+              }, {});
+
+              const activeCredits = Object.entries(creditGroups).filter(([name, g]) => (g.total_splits - g.settled) > 0.01);
+
+              if (activeCredits.length === 0) return null;
+
+              return (
+                <div className="mb-20">
+                  <h4 style={{ color: '#166534', fontSize: '14px', marginBottom: '12px', borderBottom: '2px solid #dcfce7', paddingBottom: '4px' }}>Who Owes You</h4>
+                  {activeCredits.map(([name, group]) => {
+                    const remaining = group.total_splits - group.settled;
+                    return (
+                      <div key={name} style={{ marginBottom: '16px', padding: '10px', background: '#f0fdf4', borderRadius: '8px', border: '1px solid #dcfce7' }}>
+                        <div className="flex" style={{ fontWeight: 'bold', marginBottom: '8px' }}>
+                          <span>{name}</span>
+                          <span style={{ color: '#166534' }}>₹{remaining.toFixed(2)}</span>
+                        </div>
+                        <div style={{ fontSize: '11px', color: '#999', marginBottom: '6px' }}>
+                          Total owed: ₹{group.total_splits.toFixed(2)} | Received: ₹{group.settled.toFixed(2)}
+                        </div>
+                        {group.items.map((item, idx) => (
+                          <div key={idx} className="flex" style={{ fontSize: '12px', color: '#666', padding: '4px 0' }}>
+                            <span>• {item.title}</span>
+                            <span>₹{item.amount}</span>
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()}
+
+            {data.user_debts.length === 0 && data.user_credits.length === 0 && (
+              <p style={{ color: '#999', fontSize: '13px', textAlign: 'center', padding: '20px' }}>No active splits for you.</p>
+            )}
           </div>
+          {(data.user_settlements_sent > 0 || data.user_settlements_received > 0) && (
+            <div style={{ marginTop: '16px', padding: '12px', background: '#f9fafb', borderRadius: '8px', fontSize: '13px' }}>
+              <div className="flex" style={{ marginBottom: '4px' }}>
+                <span style={{ color: '#666' }}>Total Settlements Made:</span>
+                <span style={{ fontWeight: 600 }}>₹{data.user_settlements_sent}</span>
+              </div>
+              <div className="flex">
+                <span style={{ color: '#666' }}>Total Settlements Received:</span>
+                <span style={{ fontWeight: 600 }}>₹{data.user_settlements_received}</span>
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="card">

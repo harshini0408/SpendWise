@@ -99,7 +99,6 @@ export default function Groups() {
               <tr>
                 <th>Group Name</th>
                 <th>Members</th>
-                <th>Your Balance</th>
                 <th>Invite Code</th>
                 <th>Action</th>
               </tr>
@@ -109,11 +108,6 @@ export default function Groups() {
                 <tr key={g.group_id}>
                   <td style={{ fontWeight: 500 }}>{g.group_name}</td>
                   <td>{g.member_count}</td>
-                  <td>
-                    <span className={`badge ${g.my_balance > 0 ? 'green' : g.my_balance < 0 ? 'red' : 'gray'}`}>
-                      {g.my_balance > 0 ? `+₹${g.my_balance}` : g.my_balance < 0 ? `-₹${Math.abs(g.my_balance)}` : 'Settled'}
-                    </span>
-                  </td>
                   <td><code style={{ background: '#f0f0f0', padding: '2px 6px', borderRadius: '4px' }}>{g.invite_code}</code></td>
                   <td>
                     <button className="secondary" onClick={() => navigate(`/groups/${g.group_id}`)}>View</button>

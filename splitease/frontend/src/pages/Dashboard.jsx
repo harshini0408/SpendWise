@@ -63,16 +63,6 @@ export default function Dashboard({ user }) {
                 <span className="badge gray">{g.member_count} members</span>
               </div>
               <p style={{ fontSize: '13px', color: '#666', margin: '8px 0' }}>{g.description || 'No description'}</p>
-              <div style={{ marginTop: '12px', fontSize: '14px' }}>
-                Your balance: 
-                <span style={{ 
-                  marginLeft: '8px', 
-                  fontWeight: 'bold', 
-                  color: g.my_balance > 0 ? '#166534' : g.my_balance < 0 ? '#dc2626' : '#666' 
-                }}>
-                  {g.my_balance > 0 ? `+₹${g.my_balance}` : g.my_balance < 0 ? `-₹${Math.abs(g.my_balance)}` : 'Settled'}
-                </span>
-              </div>
             </div>
           ))}
         </div>
